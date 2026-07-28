@@ -1,6 +1,8 @@
 #pragma once
 
 #include "Shader.h"
+#include <exception>
+#include <memory>
 
 OFX_ISF_BEGIN_NAMESPACE
 
@@ -13,6 +15,7 @@ public:
 	{
 		for (int i = 0; i < passes.size(); i++)
 		{
+			delete passes[i]->shader;
 			delete passes[i];
 		}
 		
@@ -29,21 +32,34 @@ public:
 	
 	bool load(const string& path, bool enabled = true)
 	{
-		Shader *shader = new Shader;
-		shader->setup(width, height, internalformat);
-		
-		if (!shader->load(path))
+		std::unique_ptr<Shader> shader(new Shader);
+		try
 		{
-			delete shader;
+			shader->setup(width, height, internalformat);
+			if (!shader->load(path))
+			{
+				return false;
+			}
+		}
+		catch (const std::exception& exception)
+		{
+			ofLogError("ofxISF") << "could not load shader " << path
+				<< ": " << exception.what();
+			return false;
+		}
+		catch (...)
+		{
+			ofLogError("ofxISF") << "could not load shader " << path
+				<< ": unknown loader failure";
 			return false;
 		}
 		
 		ShaderPass *pass = new ShaderPass;
 		pass->enabled = enabled;
-		pass->shader = shader;
+		pass->shader = shader.release();
 
 		passes.push_back(pass);
-		pass_map[shader->getName()] = pass;
+		pass_map[pass->shader->getName()] = pass;
 
 		return true;
 	}
@@ -80,7 +96,7 @@ public:
 	
 	inline void setImage(ofTexture *img) { input = img; }
 	inline void setImage(ofTexture &img) { setImage(&img); }
-	inline void setImage(ofImage &img) { setImage(img.getTextureReference()); }
+	inline void setImage(ofImage &img) { setImage(img.getTexture()); }
 	
 	inline float getWidth() const { return width; }
 	inline float getHeight() const { return height; }
@@ -111,11 +127,15 @@ public:
 		return pass_map[name]->enabled;
 	}
 
-	bool toggle(size_t index) { passes[index]->enabled = !passes[index]->enabled; }
+	bool toggle(size_t index) {
+		passes[index]->enabled = !passes[index]->enabled;
+		return passes[index]->enabled;
+	}
 	bool toggle(const string& name)
 	{
 		if (!hasShader(name)) return false;;
-		pass_map[name]->enabled != pass_map[name]->enabled;
+		pass_map[name]->enabled = !pass_map[name]->enabled;
+		return pass_map[name]->enabled;
 	}
 
 protected:

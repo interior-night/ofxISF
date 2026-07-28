@@ -20,10 +20,10 @@ struct Ref_ : public ofPtr<T>
 template <typename T>
 struct Type2Int
 {
-	static unsigned int value()
+	static size_t value()
 	{
 		static size_t m = 0;
-		return (unsigned int)&m;
+		return reinterpret_cast<size_t>(&m);
 	}
 };
 

@@ -12,10 +12,10 @@ class Shader
 public:
 
 	Shader()
-		:code_generator(uniforms)
+		:internalformat(GL_RGB)
+		,code_generator(uniforms)
 		,current_framebuffer(NULL)
 		,result_texture(NULL)
-		,internalformat(GL_RGB)
 	{}
 
 	void setup(int w, int h, int internalformat = GL_RGB)
@@ -27,7 +27,7 @@ public:
 		fbo.allocate(render_size.x, render_size.y, internalformat);
 		
 		fbo.begin();
-		ofClear(0);
+		ofClear(0, 0, 0, 0);
 		fbo.end();
 	}
 
@@ -64,7 +64,7 @@ public:
 		
 		current_framebuffer = &framebuffer_map["DEFAULT"];
 		current_framebuffer->begin();
-		ofClear(0);
+		ofClear(0, 0, 0, 0);
 		current_framebuffer->end();
 		
 		if (passes.empty())
@@ -154,7 +154,7 @@ public:
 	
 	void setImage(ofImage &img)
 	{
-		setImage(&img.getTextureReference());
+		setImage(&img.getTexture());
 	}
 
 	//
@@ -177,7 +177,7 @@ public:
 
 	void setImage(const string& name, ofImage &img)
 	{
-		setImage(name, &img.getTextureReference());
+		setImage(name, &img.getTexture());
 	}
 	
 	//
@@ -251,9 +251,13 @@ protected:
 	void render_pass(int index)
 	{
 		if (!shader.isLoaded()) return;
-		
+
 		current_framebuffer->begin();
-		
+		const GLboolean depthWasEnabled = glIsEnabled(GL_DEPTH_TEST);
+		if (depthWasEnabled) {
+			glDisable(GL_DEPTH_TEST);
+		}
+
 		ofPushStyle();
 		ofEnableAlphaBlending();
 		ofSetColor(255);
@@ -265,24 +269,26 @@ protected:
 		
 		ImageUniform::resetTextureUnitID();
 		
-		for (int i = 0; i < uniforms.size(); i++)
+		for (int i = 0; i < uniforms.size(); i++) {
 			uniforms.getUniform(i)->update(&shader);
-		
-		glBegin(GL_QUADS);
-		glTexCoord2f(0, 0);
-		glVertex2f(0, 0);
-		
-		glTexCoord2f(1, 0);
-		glVertex2f(render_size.x, 0);
-		
-		glTexCoord2f(1, 1);
-		glVertex2f(render_size.x, render_size.y);
-		
-		glTexCoord2f(0, 1);
-		glVertex2f(0, render_size.y);
-		glEnd();
+		}
+
+		ofMesh quad;
+		quad.setMode(OF_PRIMITIVE_TRIANGLE_STRIP);
+		quad.addVertex(glm::vec3(-1.f, -1.f, 0.f));
+		quad.addTexCoord(glm::vec2(0.f, 0.f));
+		quad.addVertex(glm::vec3(1.f, -1.f, 0.f));
+		quad.addTexCoord(glm::vec2(1.f, 0.f));
+		quad.addVertex(glm::vec3(-1.f, 1.f, 0.f));
+		quad.addTexCoord(glm::vec2(0.f, 1.f));
+		quad.addVertex(glm::vec3(1.f, 1.f, 0.f));
+		quad.addTexCoord(glm::vec2(1.f, 1.f));
+		quad.draw();
 		
 		shader.end();
+		if (depthWasEnabled) {
+			glEnable(GL_DEPTH_TEST);
+		}
 		
 		ofPopStyle();
 		
@@ -291,24 +297,27 @@ protected:
 
 #pragma mark -
 	
-	bool parse_directive(const string &data, string& header_directive, string& shader_directive)
-	{
-		const string header_begin = "/*";
-		const string header_end = "*/";
-
-		string::size_type begin_pos = data.find_first_of(header_begin) + header_end.size();
-		string::size_type end_pos = data.find_first_of(header_end, begin_pos);
-		string::size_type count = end_pos - begin_pos;
-
-		if (begin_pos == end_pos
-			|| begin_pos == std::string::npos
-			|| end_pos == std::string::npos)
+		bool parse_directive(const string &data, string& header_directive, string& shader_directive)
 		{
-			ofLogError("ofxISF") << "invalid format: missing header delective";
-			return false;
-		}
+			const string header_begin = "/*";
+			const string header_end = "*/";
 
-		header_directive = data.substr(begin_pos, count);
+			string::size_type begin_pos = data.find(header_begin);
+			if (begin_pos == std::string::npos)
+			{
+				ofLogError("ofxISF") << "invalid format: missing header delective";
+				return false;
+			}
+			begin_pos += header_begin.size();
+			string::size_type end_pos = data.find(header_end, begin_pos);
+			if (end_pos == std::string::npos || end_pos <= begin_pos)
+			{
+				ofLogError("ofxISF") << "invalid format: missing header delective";
+				return false;
+			}
+			string::size_type count = end_pos - begin_pos;
+
+			header_directive = data.substr(begin_pos, count);
 
 		string::size_type shader_begin = end_pos + header_end.size();
 		shader_directive = data.substr(shader_begin);
@@ -321,7 +330,7 @@ protected:
 		textures.clear();
 		current_framebuffer = &framebuffer_map["DEFAULT"];
 		
-		textures.push_back(&framebuffer_map["DEFAULT"].getTextureReference());
+		textures.push_back(&framebuffer_map["DEFAULT"].getTexture());
 		
 		if (!parse(header_directive)) return false;
 		
@@ -329,19 +338,19 @@ protected:
 		{
 			const PresistentBuffer &buf = presistent_buffers[i];
 			ofFbo &fbo = framebuffer_map[buf.name];
-			textures.push_back(&fbo.getTextureReference());
+			textures.push_back(&fbo.getTexture());
 			
 			if (!fbo.isAllocated())
 			{
 				fbo.allocate(buf.width, buf.height, internalformat);
 				
 				fbo.begin();
-				ofClear(0);
+				ofClear(0, 0, 0, 0);
 				fbo.end();
 			}
 			
 			ImageUniform *uniform = new ImageUniform(buf.name);
-			uniform->set(&fbo.getTextureReference());
+			uniform->set(&fbo.getTexture());
 			uniforms.addUniform(buf.name, Uniform::Ref(uniform));
 		}
 		
@@ -356,7 +365,7 @@ protected:
 			if (result_texture_name == "")
 				result_texture_name = "DEFAULT";
 			
-			result_texture = &framebuffer_map[result_texture_name].getTextureReference();
+			result_texture = &framebuffer_map[result_texture_name].getTexture();
 		}
 		
 		if (!code_generator.generate(shader_directive)) return false;
@@ -373,6 +382,7 @@ protected:
 			cout << code_generator.getFragmentShader() << endl;
 			return false;
 		}
+		shader.bindDefaults();
 		
 		if (!shader.linkProgram())
 		{
@@ -384,10 +394,14 @@ protected:
 	
 	//
 	
-	bool parse(const string& header_directive)
-	{
-		jsonxx::Object o;
-		assert(o.parse(header_directive));
+		bool parse(const string& header_directive)
+		{
+			jsonxx::Object o;
+			if (!o.parse(header_directive))
+			{
+				ofLogError("ofxISF") << "failed to parse ISF header JSON";
+				return false;
+			}
 		
 		description = o.get<string>("DESCRIPTION", "");
 		credit = o.get<string>("CREDIT", "");
@@ -402,9 +416,10 @@ protected:
 					categories.push_back(a.get<string>(i));
 		}
 		
-		{
-			default_image_input_name = "";
-			input_uniforms.clear();
+			{
+				default_image_input_name = "";
+				inputs.clear();
+				input_uniforms.clear();
 			
 			a = o.get<jsonxx::Array>("INPUTS", jsonxx::Array());
 			for (int i = 0; i < a.size(); i++)
@@ -459,28 +474,12 @@ protected:
 			}
 			else if (o.has<jsonxx::Object>("PERSISTENT_BUFFERS"))
 			{
-#if 0
-				jsonxx::Object obj = o.get<jsonxx::Object>("PERSISTENT_BUFFERS", jsonxx::Object());
-				const jsonxx::Object::container& kv_map = obj.kv_map();
-				
-				jsonxx::Object::container::const_iterator it = kv_map.begin();
-				while (it != kv_map.end())
-				{
-					string name = it->first;
-					PresistentBuffer buf;
-					buf.name = name;
-					
-					// TODO: uniform expression
-					buf.width = ...;
-					buf.height = ...;
-					
-					presistent_buffers.push_back(buf);
-					
-					it++;
-				}
-#endif
-				
-				throw "not implemented yet";
+				// Object-form persistent buffers can contain size expressions
+				// this recovered addon does not implement. Refuse the shader
+				// cleanly instead of throwing a raw string through the app.
+				ofLogError("ofxISF")
+					<< "object-form PERSISTENT_BUFFERS is not supported";
+				return false;
 			}
 		}
 		

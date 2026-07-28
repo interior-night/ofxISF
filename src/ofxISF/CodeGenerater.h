@@ -101,8 +101,8 @@ protected:
 
 protected:
 
-	bool generate_shader(const string& isf_glsl_code)
-	{
+		bool generate_shader(const string& isf_glsl_code)
+		{
 		const vector<Ref_<ImageUniform> >& images = uniforms.getImageUniforms();
 		map<string, ImageDecl> image_decls;
 
@@ -112,8 +112,9 @@ protected:
 			image_decls[uniform->getName()] = ImageDecl(uniform);
 		}
 
-		string isf_source = isf_glsl_code;
-		if (!process_lookup_macro(isf_source, image_decls)) return false;
+			string isf_source = isf_glsl_code;
+			ofStringReplace(isf_source, "gl_FragColor", "fragColor");
+			if (!process_lookup_macro(isf_source, image_decls)) return false;
 
 		string uniform_str;
 		for (int i = 0; i < uniforms.size(); i++)
@@ -122,77 +123,82 @@ protected:
 			uniform_str += o->getUniform() + "\n";
 		}
 
-		{
-			vert = _S(
-				uniform int PASSINDEX;
-				uniform vec2 RENDERSIZE;
-				varying vec2 vv_FragNormCoord;
+			{
+				vert = R"(
+#version 150
+uniform int PASSINDEX;
+uniform vec2 RENDERSIZE;
+in vec4 position;
+in vec2 texcoord;
+out vec2 vv_FragNormCoord;
 
-				void vv_vertShaderInit(void)
-				{
-					gl_Position = ftransform();
-					vv_FragNormCoord = vec2(gl_MultiTexCoord0.x, gl_MultiTexCoord0.y);
-				}
+void vv_vertShaderInit(void)
+{
+	gl_Position = position;
+	vv_FragNormCoord = texcoord;
+}
 
-				$UNIFORMS$
+$UNIFORMS$
 
-				void main(void)
-				{
-					vv_vertShaderInit();
-				}
-			);
+void main(void)
+{
+	vv_vertShaderInit();
+}
+)";
 
-			ofStringReplace(vert, "$UNIFORMS$", uniform_str);
-		}
+				ofStringReplace(vert, "$UNIFORMS$", uniform_str);
+			}
 
-		{
-			frag = _S(
-				uniform int PASSINDEX;
-				uniform vec2 RENDERSIZE;
-				varying vec2 vv_FragNormCoord;
-				uniform float TIME;
+			{
+				frag = R"(
+#version 150
+uniform int PASSINDEX;
+uniform vec2 RENDERSIZE;
+in vec2 vv_FragNormCoord;
+uniform float TIME;
+out vec4 fragColor;
 
-				$UNIFORMS$
+$UNIFORMS$
 
-				vec4 IMG_NORM_PIXEL_2D(sampler2D sampler, vec2 pct, vec2 normLoc)
-				{
-					vec2 coord = normLoc;
-					return texture2D(sampler, coord * pct);
-				}
-				vec4 IMG_PIXEL_2D(sampler2D sampler, vec2 pct, vec2 loc)
-				{
-					return IMG_NORM_PIXEL_2D(sampler, pct, loc / RENDERSIZE);
-				}
-				vec4 IMG_THIS_NORM_PIXEL_2D(sampler2D sampler, vec2 pct)
-				{
-					vec2 coord = vv_FragNormCoord;
-					return texture2D(sampler, coord * pct);
-				}
-				vec4 IMG_THIS_PIXEL_2D(sampler2D sampler, vec2 pct)
-				{
-					return IMG_THIS_NORM_PIXEL_2D(sampler, pct);
-				}
-				vec4 IMG_NORM_PIXEL_RECT(sampler2DRect sampler, vec2 pct, vec2 normLoc)
-				{
-					vec2 coord = normLoc;
-					return texture2DRect(sampler, coord * RENDERSIZE);
-				}
-				vec4 IMG_PIXEL_RECT(sampler2DRect sampler, vec2 pct, vec2 loc)
-				{
-					return IMG_NORM_PIXEL_RECT(sampler, pct, loc / RENDERSIZE);
-				}
-				vec4 IMG_THIS_NORM_PIXEL_RECT(sampler2DRect sampler, vec2 pct)
-				{
-					vec2 coord = vv_FragNormCoord;
-					return texture2DRect(sampler, coord * RENDERSIZE);
-				}
-				vec4 IMG_THIS_PIXEL_RECT(sampler2DRect sampler, vec2 pct)
-				{
-					return IMG_THIS_NORM_PIXEL_RECT(sampler, pct);
-				}
+vec4 IMG_NORM_PIXEL_2D(sampler2D sampler, vec2 pct, vec2 normLoc)
+{
+	vec2 coord = normLoc;
+	return texture(sampler, coord * pct);
+}
+vec4 IMG_PIXEL_2D(sampler2D sampler, vec2 pct, vec2 loc)
+{
+	return IMG_NORM_PIXEL_2D(sampler, pct, loc / RENDERSIZE);
+}
+vec4 IMG_THIS_NORM_PIXEL_2D(sampler2D sampler, vec2 pct)
+{
+	vec2 coord = vv_FragNormCoord;
+	return texture(sampler, coord * pct);
+}
+vec4 IMG_THIS_PIXEL_2D(sampler2D sampler, vec2 pct)
+{
+	return IMG_THIS_NORM_PIXEL_2D(sampler, pct);
+}
+vec4 IMG_NORM_PIXEL_RECT(sampler2DRect sampler, vec2 pct, vec2 normLoc)
+{
+	vec2 coord = normLoc;
+	return texture(sampler, coord * RENDERSIZE);
+}
+vec4 IMG_PIXEL_RECT(sampler2DRect sampler, vec2 pct, vec2 loc)
+{
+	return IMG_NORM_PIXEL_RECT(sampler, pct, loc / RENDERSIZE);
+}
+vec4 IMG_THIS_NORM_PIXEL_RECT(sampler2DRect sampler, vec2 pct)
+{
+	vec2 coord = vv_FragNormCoord;
+	return texture(sampler, coord * RENDERSIZE);
+}
+vec4 IMG_THIS_PIXEL_RECT(sampler2DRect sampler, vec2 pct)
+{
+	return IMG_THIS_NORM_PIXEL_RECT(sampler, pct);
+}
 
-				$ISF_SOURCE$
-			);
+$ISF_SOURCE$
+)";
 
 			ofStringReplace(frag, "$UNIFORMS$", uniform_str);
 			ofStringReplace(frag, "$ISF_SOURCE$", isf_source);
